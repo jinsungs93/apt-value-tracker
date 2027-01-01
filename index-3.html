@@ -1,0 +1,1585 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>아파트 실거래가 추적기</title>
+  <style>
+    :root {
+      --ground: #F6F7F9;
+      --card: #FFFFFF;
+      --fill: #F3F4F6;
+      --text: #111214;
+      --quiet: #6B7078;
+      --faint: #9AA0A8;
+      --key: #111214;
+      --on-key: #FFFFFF;
+      --rise: #D9383A;
+      --rise-bg: #FDECEC;
+      --fall: #1F6FEB;
+      --fall-bg: #EBF2FE;
+      --flat: #6B7078;
+      --flat-bg: #F3F4F6;
+      --amber: #9A6700;
+      --amber-bg: #FFF8E1;
+      --series-a: #111214;
+      --series-b: #0E7C66;
+      --series-b-bg: #E6F4F0;
+      --line: #E5E7EB;
+      --chart-fill: rgba(17, 18, 20, 0.08);
+      --gap-fill: rgba(31, 111, 235, 0.12);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --ground: #101114;
+        --card: #1B1D22;
+        --fill: rgba(255, 255, 255, 0.07);
+        --text: #F4F5F7;
+        --quiet: #B6BAC4;
+        --faint: #7E8490;
+        --key: #F4F5F7;
+        --on-key: #111214;
+        --rise: #FF6B6B;
+        --rise-bg: rgba(255, 107, 107, 0.14);
+        --fall: #6BA6FF;
+        --fall-bg: rgba(107, 166, 255, 0.14);
+        --flat: #B6BAC4;
+        --flat-bg: rgba(255, 255, 255, 0.07);
+        --amber: #F5C451;
+        --amber-bg: rgba(245, 196, 81, 0.14);
+        --series-a: #F4F5F7;
+        --series-b: #4FD1B5;
+        --series-b-bg: rgba(79, 209, 181, 0.14);
+        --line: rgba(255, 255, 255, 0.1);
+        --chart-fill: rgba(244, 245, 247, 0.1);
+        --gap-fill: rgba(107, 166, 255, 0.16);
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--ground);
+      color: var(--text);
+      font-family: Pretendard, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      font-variant-numeric: tabular-nums;
+      word-break: keep-all;
+      overflow-wrap: break-word;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .wrap {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 16px 16px calc(32px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    header {
+      padding: 4px 2px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      text-wrap: balance;
+    }
+
+    .sample-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--amber-bg);
+      color: var(--amber);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: var(--card);
+      padding: 6px;
+      border-radius: 16px;
+    }
+
+    .mode-btn {
+      appearance: none;
+      min-height: 44px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      color: var(--quiet);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 120ms ease-out, color 120ms ease-out, transform 120ms ease-out;
+    }
+
+    .mode-btn:active { transform: scale(0.98); }
+    .mode-btn.active {
+      background: var(--key);
+      color: var(--on-key);
+    }
+
+    .sample-badge.live {
+      background: var(--series-b-bg);
+      color: var(--series-b);
+    }
+
+    .card {
+      background: var(--card);
+      border-radius: 20px;
+      padding: 18px;
+      min-width: 0;
+    }
+
+    .hidden { display: none !important; }
+
+    /* Compare selector slots */
+    .slot-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .slot-btn {
+      appearance: none;
+      min-height: 60px;
+      padding: 10px 12px;
+      border: 0;
+      border-radius: 14px;
+      background: var(--fill);
+      color: var(--text);
+      font-family: inherit;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      transition: box-shadow 120ms ease-out, transform 120ms ease-out;
+    }
+
+    .slot-btn:active { transform: scale(0.98); }
+    .slot-btn.active { box-shadow: 0 0 0 2px var(--key); }
+
+    .slot-tag {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--quiet);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      display: inline-block;
+    }
+    .dot.a { background: var(--series-a); }
+    .dot.b { background: var(--series-b); }
+
+    .slot-name {
+      font-size: 14px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .swap-row {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: 8px;
+    }
+
+    .text-btn {
+      appearance: none;
+      min-height: 36px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--fill);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .text-btn:active { transform: scale(0.96); }
+
+    /* Search */
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-input {
+      appearance: none;
+      width: 100%;
+      height: 48px;
+      padding: 0 44px 0 16px;
+      border: 0;
+      border-radius: 14px;
+      background: var(--fill);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 15px;
+      outline: none;
+      transition: box-shadow 120ms ease-out;
+    }
+
+    .search-input::placeholder { color: var(--faint); }
+    .search-input:focus { box-shadow: 0 0 0 2px var(--key); }
+
+    .clear-btn {
+      appearance: none;
+      position: absolute;
+      right: 4px;
+      width: 40px;
+      height: 40px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--quiet);
+      font-size: 18px;
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+    .clear-btn.visible { display: flex; }
+
+    .search-results {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 250px;
+      overflow-y: auto;
+    }
+
+    .apt-option {
+      appearance: none;
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 12px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      color: var(--text);
+      font-family: inherit;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      transition: background 120ms ease-out, transform 120ms ease-out;
+    }
+
+    .apt-option:hover,
+    .apt-option.selected { background: var(--fill); }
+    .apt-option:active { transform: scale(0.985); }
+
+    .apt-opt-name { font-size: 15px; font-weight: 600; }
+    .apt-opt-sub { font-size: 12px; color: var(--quiet); margin-top: 2px; }
+    .apt-opt-price { font-size: 14px; font-weight: 600; white-space: nowrap; }
+
+    .empty-msg {
+      padding: 18px 8px;
+      text-align: center;
+      font-size: 14px;
+      color: var(--quiet);
+    }
+
+    /* Quick chips */
+    .chip-row {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-top: 12px;
+      scrollbar-width: none;
+      min-width: 0;
+    }
+    .chip-row::-webkit-scrollbar { display: none; }
+
+    .chip {
+      appearance: none;
+      flex: 0 0 auto;
+      min-height: 40px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--fill);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: transform 120ms ease-out, background 120ms ease-out;
+    }
+    .chip:active { transform: scale(0.96); }
+    .chip.active {
+      background: var(--key);
+      color: var(--on-key);
+      font-weight: 600;
+    }
+
+    /* Summary */
+    .apt-title {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .apt-meta {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--quiet);
+    }
+
+    .price-block {
+      margin-top: 16px;
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .price-main {
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+    }
+
+    .price-unit {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--quiet);
+      margin-left: 3px;
+    }
+
+    .delta-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .delta-pill.rise { background: var(--rise-bg); color: var(--rise); }
+    .delta-pill.fall { background: var(--fall-bg); color: var(--fall); }
+    .delta-pill.flat { background: var(--flat-bg); color: var(--flat); }
+
+    .price-sub {
+      margin-top: 6px;
+      font-size: 13px;
+      color: var(--quiet);
+    }
+
+    .pair-prices {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .pair-tile {
+      background: var(--fill);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+
+    .stats-grid {
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .stat-tile {
+      background: var(--fill);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: var(--quiet);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .stat-val {
+      margin-top: 3px;
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    /* Controls */
+    .controls-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .legend-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--quiet);
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    /* Charts */
+    .chart-tooltip {
+      min-height: 44px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: var(--fill);
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .tt-left { color: var(--quiet); }
+    .tt-price { font-size: 15px; font-weight: 700; color: var(--text); }
+
+    svg.chart-svg {
+      width: 100%;
+      height: 230px;
+      display: block;
+      overflow: visible;
+    }
+
+    .axis-text {
+      font-size: 11px;
+      fill: var(--quiet);
+      font-family: Pretendard, system-ui, sans-serif;
+    }
+
+    .grid-line {
+      stroke: var(--line);
+      stroke-width: 1;
+      stroke-dasharray: 3 3;
+    }
+
+    .zero-line {
+      stroke: var(--quiet);
+      stroke-width: 1.2;
+      stroke-dasharray: 4 3;
+    }
+
+    /* Lists */
+    .section-title {
+      margin: 0 0 10px;
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .tx-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .tx-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 50px;
+      padding: 10px 0;
+    }
+
+    .tx-date { font-size: 14px; font-weight: 600; }
+    .tx-meta { font-size: 12px; color: var(--quiet); margin-top: 2px; }
+    .tx-right { text-align: right; }
+    .tx-price { font-size: 15px; font-weight: 700; }
+    .tx-diff { font-size: 12px; font-weight: 600; margin-top: 2px; }
+    .tx-diff.rise { color: var(--rise); }
+    .tx-diff.fall { color: var(--fall); }
+    .tx-diff.flat { color: var(--quiet); }
+
+    .notice {
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--quiet);
+      padding: 0 4px;
+    }
+
+    @media (min-width: 720px) {
+      .wrap { padding: 24px 20px 40px; }
+      .top-grid {
+        display: grid;
+        grid-template-columns: 1fr 1.15fr;
+        gap: 14px;
+        align-items: start;
+      }
+      svg.chart-svg { height: 250px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <h1>아파트 실거래가 추적기</h1>
+      <span id="dataBadge" class="sample-badge">연습용 샘플 데이터</span>
+    </header>
+
+    <nav class="mode-switch" aria-label="조회 모드">
+      <button id="modeSingle" class="mode-btn active" type="button">단일 조회</button>
+      <button id="modeCompare" class="mode-btn" type="button">두 단지 갭 비교</button>
+    </nav>
+
+    <div class="top-grid">
+      <section class="card" aria-label="아파트 검색">
+        <div id="compareSlots" class="hidden">
+          <div class="slot-grid">
+            <button id="slotABtn" class="slot-btn active" type="button">
+              <span class="slot-tag"><span class="dot a"></span>기준 단지 A</span>
+              <span id="slotAName" class="slot-name">-</span>
+            </button>
+            <button id="slotBBtn" class="slot-btn" type="button">
+              <span class="slot-tag"><span class="dot b"></span>비교 단지 B</span>
+              <span id="slotBName" class="slot-name">-</span>
+            </button>
+          </div>
+          <div class="swap-row">
+            <button id="swapBtn" class="text-btn" type="button">A ↔ B 바꾸기</button>
+          </div>
+        </div>
+
+        <div class="search-box">
+          <input
+            id="searchInput"
+            class="search-input"
+            type="search"
+            placeholder="아파트 이름이나 동네 검색 (예: 금호, 성수, 잠실)"
+            autocomplete="off"
+          >
+          <button id="clearBtn" class="clear-btn" type="button" aria-label="검색어 지우기">×</button>
+        </div>
+
+        <div id="quickChips" class="chip-row" aria-label="빠른 선택"></div>
+        <div id="searchResults" class="search-results" role="listbox" aria-label="검색 결과"></div>
+      </section>
+
+      <!-- Single Summary -->
+      <section id="singleSummary" class="card" aria-label="선택한 아파트 요약">
+        <h2 id="aptTitle" class="apt-title">-</h2>
+        <p id="aptMeta" class="apt-meta">-</p>
+
+        <div class="price-block">
+          <div id="priceMain" class="price-main">-</div>
+          <span id="priceDelta" class="delta-pill flat">-</span>
+        </div>
+        <div id="priceSub" class="price-sub">-</div>
+
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <div class="stat-label">기간 최고</div>
+            <div id="statHigh" class="stat-val">-</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">기간 최저</div>
+            <div id="statLow" class="stat-val">-</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">거래 건수</div>
+            <div id="statCount" class="stat-val">-</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Compare Summary -->
+      <section id="compareSummary" class="card hidden" aria-label="두 단지 갭 요약">
+        <h2 id="gapTitle" class="apt-title">A − B 실거래가 갭</h2>
+        <p id="gapMeta" class="apt-meta">-</p>
+
+        <div class="price-block">
+          <div id="gapMain" class="price-main">-</div>
+          <span id="gapDelta" class="delta-pill flat">-</span>
+        </div>
+        <div id="gapSub" class="price-sub">-</div>
+
+        <div class="pair-prices">
+          <div class="pair-tile">
+            <div class="stat-label"><span class="dot a"></span><span id="pairALabel">단지 A</span></div>
+            <div id="pairAPrice" class="stat-val">-</div>
+          </div>
+          <div class="pair-tile">
+            <div class="stat-label"><span class="dot b"></span><span id="pairBLabel">단지 B</span></div>
+            <div id="pairBPrice" class="stat-val">-</div>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <div class="stat-label">평균 갭</div>
+            <div id="gapAvg" class="stat-val">-</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">최대 갭</div>
+            <div id="gapMax" class="stat-val">-</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">최소 갭</div>
+            <div id="gapMin" class="stat-val">-</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Single Chart -->
+    <section id="singleChartCard" class="card" aria-label="실거래가 변동 추이">
+      <div class="controls-row">
+        <div id="sizeGroup" class="seg-group" role="group" aria-label="전용면적 선택"></div>
+        <div id="periodGroup" class="seg-group" role="group" aria-label="기간 선택">
+          <button class="chip" data-period="6" type="button">6개월</button>
+          <button class="chip" data-period="12" type="button">1년</button>
+          <button class="chip active" data-period="all" type="button">전체</button>
+        </div>
+      </div>
+
+      <div id="chartTooltip" class="chart-tooltip">
+        <span class="tt-left">그래프의 점을 눌러 상세 거래가를 보세요</span>
+        <span class="tt-price">-</span>
+      </div>
+      <svg id="chartSvg" class="chart-svg" viewBox="0 0 640 240" preserveAspectRatio="none" aria-label="실거래가 추이 선 그래프"></svg>
+    </section>
+
+    <!-- Compare Dual Price Chart -->
+    <section id="comparePriceCard" class="card hidden" aria-label="두 단지 가격 추이 비교">
+      <div class="controls-row">
+        <div id="compareSizeGroup" class="seg-group" role="group" aria-label="비교 전용면적"></div>
+        <div id="comparePeriodGroup" class="seg-group" role="group" aria-label="비교 기간">
+          <button class="chip" data-period="6" type="button">6개월</button>
+          <button class="chip" data-period="12" type="button">1년</button>
+          <button class="chip active" data-period="all" type="button">전체</button>
+        </div>
+      </div>
+
+      <div class="legend-row">
+        <span class="legend-item"><span class="dot a"></span><span id="legendA">단지 A</span></span>
+        <span class="legend-item"><span class="dot b"></span><span id="legendB">단지 B</span></span>
+      </div>
+
+      <svg id="dualChartSvg" class="chart-svg" viewBox="0 0 640 240" preserveAspectRatio="none" aria-label="두 아파트 가격 추이 비교 그래프"></svg>
+    </section>
+
+    <!-- Compare Gap Chart -->
+    <section id="compareGapCard" class="card hidden" aria-label="실거래가 갭 추이">
+      <h2 class="section-title">가격 갭 추이 (기준 A − 비교 B)</h2>
+      <div id="gapTooltip" class="chart-tooltip">
+        <span class="tt-left">그래프의 점을 눌러 해당 월 가격 차이를 보세요</span>
+        <span class="tt-price">-</span>
+      </div>
+      <svg id="gapChartSvg" class="chart-svg" viewBox="0 0 640 240" preserveAspectRatio="none" aria-label="실거래가 갭 추이 그래프"></svg>
+    </section>
+
+    <!-- History Table -->
+    <section class="card" aria-label="거래 내역">
+      <h2 id="listTitle" class="section-title">거래 내역</h2>
+      <div id="txList" class="tx-list"></div>
+    </section>
+
+    <p id="dataNotice" class="notice">
+      이 화면의 가격은 화면·그래프 동작을 시험하기 위한 <strong>연습용 예시 데이터</strong>예요. 두 단지 갭 비교는 월별 직전 유효 거래가를 기준으로 계산한 예시 수치이며, 실제 국토교통부 실거래가와는 다릅니다.
+    </p>
+  </main>
+
+  <script>
+    // 기본 예시 데이터 (data/apt_data.json이 아직 없을 때만 표시됨)
+    const SAMPLE_APARTMENTS = [
+      {
+        id: "geumho-e",
+        name: "e편한세상 금호파크힐스",
+        shortName: "e편한 금호",
+        district: "서울 성동구 금호동1가",
+        built: 2019,
+        households: 1330,
+        sizes: {
+          "59㎡": [
+            { date: "2025-07-14", price: 141000, floor: 7 },
+            { date: "2025-09-03", price: 143500, floor: 12 },
+            { date: "2025-11-18", price: 142000, floor: 5 },
+            { date: "2026-01-22", price: 146000, floor: 14 },
+            { date: "2026-03-11", price: 148500, floor: 9 },
+            { date: "2026-05-28", price: 151000, floor: 16 },
+            { date: "2026-07-19", price: 149500, floor: 6 },
+            { date: "2026-09-08", price: 154000, floor: 15 },
+            { date: "2026-10-25", price: 156500, floor: 11 },
+            { date: "2026-12-10", price: 155000, floor: 8 }
+          ],
+          "84㎡": [
+            { date: "2025-07-20", price: 174000, floor: 9 },
+            { date: "2025-08-29", price: 176500, floor: 14 },
+            { date: "2025-10-15", price: 175000, floor: 4 },
+            { date: "2025-12-06", price: 179000, floor: 11 },
+            { date: "2026-02-13", price: 183000, floor: 17 },
+            { date: "2026-04-21", price: 186500, floor: 12 },
+            { date: "2026-06-30", price: 185000, floor: 6 },
+            { date: "2026-08-19", price: 189000, floor: 15 },
+            { date: "2026-10-04", price: 192000, floor: 13 },
+            { date: "2026-11-27", price: 191000, floor: 10 },
+            { date: "2026-12-18", price: 194500, floor: 18 }
+          ]
+        }
+      },
+      {
+        id: "geumho-hill",
+        name: "힐스테이트 서울숲 리버",
+        shortName: "힐스 서울숲",
+        district: "서울 성동구 금호동4가",
+        built: 2018,
+        households: 606,
+        sizes: {
+          "59㎡": [
+            { date: "2025-08-05", price: 138000, floor: 5 },
+            { date: "2025-10-22", price: 140500, floor: 9 },
+            { date: "2026-01-09", price: 142000, floor: 11 },
+            { date: "2026-03-30", price: 145000, floor: 13 },
+            { date: "2026-06-14", price: 144000, floor: 4 },
+            { date: "2026-08-27", price: 148500, floor: 10 },
+            { date: "2026-11-03", price: 150000, floor: 12 }
+          ],
+          "84㎡": [
+            { date: "2025-07-12", price: 171000, floor: 8 },
+            { date: "2025-09-25", price: 173500, floor: 13 },
+            { date: "2025-12-14", price: 175000, floor: 7 },
+            { date: "2026-03-04", price: 178500, floor: 11 },
+            { date: "2026-05-19", price: 182000, floor: 15 },
+            { date: "2026-07-28", price: 180500, floor: 6 },
+            { date: "2026-09-16", price: 185000, floor: 14 },
+            { date: "2026-12-02", price: 187500, floor: 12 }
+          ]
+        }
+      },
+      {
+        id: "oksu-park",
+        name: "래미안 옥수 리버젠",
+        shortName: "옥수 리버젠",
+        district: "서울 성동구 옥수동",
+        built: 2012,
+        households: 1821,
+        sizes: {
+          "59㎡": [
+            { date: "2025-07-08", price: 151000, floor: 6 },
+            { date: "2025-10-02", price: 154000, floor: 11 },
+            { date: "2026-01-17", price: 156500, floor: 15 },
+            { date: "2026-04-09", price: 159000, floor: 8 },
+            { date: "2026-07-23", price: 157500, floor: 4 },
+            { date: "2026-10-12", price: 162000, floor: 12 },
+            { date: "2026-12-15", price: 164500, floor: 14 }
+          ],
+          "84㎡": [
+            { date: "2025-08-11", price: 189000, floor: 10 },
+            { date: "2025-10-30", price: 192000, floor: 16 },
+            { date: "2026-01-25", price: 195500, floor: 12 },
+            { date: "2026-04-18", price: 198000, floor: 9 },
+            { date: "2026-06-27", price: 196000, floor: 5 },
+            { date: "2026-09-09", price: 202000, floor: 14 },
+            { date: "2026-11-22", price: 206000, floor: 18 }
+          ]
+        }
+      },
+      {
+        id: "seongsu-trimage",
+        name: "트리마제",
+        shortName: "트리마제",
+        district: "서울 성동구 성수동1가",
+        built: 2017,
+        households: 688,
+        sizes: {
+          "84㎡": [
+            { date: "2025-08-03", price: 375000, floor: 14 },
+            { date: "2025-11-11", price: 382000, floor: 19 },
+            { date: "2026-02-20", price: 390000, floor: 24 },
+            { date: "2026-05-12", price: 386000, floor: 11 },
+            { date: "2026-08-15", price: 401000, floor: 28 },
+            { date: "2026-11-05", price: 412000, floor: 32 }
+          ]
+        }
+      },
+      {
+        id: "jamsil-el",
+        name: "잠실 엘스",
+        shortName: "잠실 엘스",
+        district: "서울 송파구 잠실동",
+        built: 2008,
+        households: 5678,
+        sizes: {
+          "59㎡": [
+            { date: "2025-07-16", price: 218000, floor: 9 },
+            { date: "2025-09-28", price: 222000, floor: 14 },
+            { date: "2025-12-19", price: 226000, floor: 18 },
+            { date: "2026-03-07", price: 224500, floor: 6 },
+            { date: "2026-06-04", price: 231000, floor: 15 },
+            { date: "2026-08-29", price: 235000, floor: 21 },
+            { date: "2026-12-08", price: 238000, floor: 17 }
+          ],
+          "84㎡": [
+            { date: "2025-07-04", price: 256000, floor: 11 },
+            { date: "2025-08-22", price: 259500, floor: 16 },
+            { date: "2025-10-14", price: 263000, floor: 20 },
+            { date: "2025-12-28", price: 261000, floor: 7 },
+            { date: "2026-03-15", price: 268000, floor: 18 },
+            { date: "2026-05-24", price: 274000, floor: 23 },
+            { date: "2026-08-06", price: 272000, floor: 9 },
+            { date: "2026-10-19", price: 279000, floor: 19 },
+            { date: "2026-12-20", price: 282500, floor: 25 }
+          ]
+        }
+      },
+      {
+        id: "banpo-ac",
+        name: "아크로리버파크",
+        shortName: "아크로리버파크",
+        district: "서울 서초구 반포동",
+        built: 2016,
+        households: 1612,
+        sizes: {
+          "84㎡": [
+            { date: "2025-07-25", price: 485000, floor: 12 },
+            { date: "2025-10-08", price: 492000, floor: 18 },
+            { date: "2026-01-13", price: 505000, floor: 24 },
+            { date: "2026-04-27", price: 498000, floor: 9 },
+            { date: "2026-07-30", price: 515000, floor: 21 },
+            { date: "2026-11-14", price: 528000, floor: 27 }
+          ]
+        }
+      }
+    ];
+
+    let APARTMENTS = SAMPLE_APARTMENTS.slice();
+    let isLiveData = false;
+
+    const KEYS = {
+      mode: "apt_mode",
+      aptA: "selected_apt_id",
+      aptB: "compare_apt_id",
+      size: "selected_size",
+      period: "selected_period"
+    };
+
+    const state = {
+      mode: localStorage.getItem(KEYS.mode) || "single",
+      aptId: localStorage.getItem(KEYS.aptA) || "geumho-e",
+      compareId: localStorage.getItem(KEYS.aptB) || "oksu-park",
+      activeSlot: "A",
+      size: localStorage.getItem(KEYS.size) || "84㎡",
+      period: localStorage.getItem(KEYS.period) || "all",
+      query: "",
+      activeIndex: -1,
+      activeGapIndex: -1
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function getApt(id) {
+      return APARTMENTS.find((a) => a.id === id) || APARTMENTS[0];
+    }
+
+    function formatKoreanPrice(manwon) {
+      const abs = Math.abs(Math.round(manwon));
+      const eok = Math.floor(abs / 10000);
+      const rest = abs % 10000;
+      const sign = manwon < 0 ? "-" : "";
+      if (eok === 0) return `${sign}${rest.toLocaleString("ko-KR")}만`;
+      if (rest === 0) return `${sign}${eok}억`;
+      return `${sign}${eok}억 ${rest.toLocaleString("ko-KR")}만`;
+    }
+
+    function formatSignedPrice(manwon) {
+      if (manwon === 0) return "0원";
+      return (manwon > 0 ? "+" : "") + formatKoreanPrice(manwon);
+    }
+
+    function formatMainNumber(manwon) {
+      const eok = manwon / 10000;
+      const abs = Math.abs(eok);
+      const str = Number.isInteger(abs) ? `${abs}` : abs.toFixed(2).replace(/0$/, "");
+      return (manwon < 0 ? "-" : "") + str;
+    }
+
+    function formatAxisPrice(manwon) {
+      const eok = manwon / 10000;
+      return `${eok.toFixed(Math.abs(eok) >= 3 ? 1 : 2).replace(/\.?0+$/, "")}억`;
+    }
+
+    function formatDateShort(iso) {
+      const [y, m] = iso.split("-");
+      return `${y.slice(2)}.${m}`;
+    }
+
+    function formatDateFull(iso) {
+      const [y, m, d] = iso.split("-");
+      return `${y}.${m}.${d}`;
+    }
+
+    function ensureSize(apt) {
+      const sizes = Object.keys(apt.sizes);
+      return sizes.includes(state.size) ? state.size : (sizes.includes("84㎡") ? "84㎡" : sizes[0]);
+    }
+
+    function commonSizes(aptA, aptB) {
+      const sA = Object.keys(aptA.sizes);
+      const sB = Object.keys(aptB.sizes);
+      const shared = sA.filter((s) => sB.includes(s));
+      return shared.length > 0 ? shared : sA;
+    }
+
+    function filterByPeriod(items, period) {
+      if (period === "all" || items.length === 0) return items.slice();
+      const months = Number(period);
+      const last = items[items.length - 1];
+      const lastDate = new Date((last.date || last.month + "-01") + "T00:00:00");
+      const cutoff = new Date(lastDate);
+      cutoff.setMonth(cutoff.getMonth() - months);
+      const filtered = items.filter((it) => new Date((it.date || it.month + "-01") + "T00:00:00") >= cutoff);
+      return filtered.length >= 2 ? filtered : items.slice(-Math.min(items.length, 3));
+    }
+
+    function buildMonthlyGapSeries(listA, listB) {
+      const monthSet = new Set();
+      listA.forEach((d) => monthSet.add(d.date.slice(0, 7)));
+      listB.forEach((d) => monthSet.add(d.date.slice(0, 7)));
+      const months = Array.from(monthSet).sort();
+
+      let lastA = null;
+      let lastB = null;
+      const out = [];
+
+      months.forEach((m) => {
+        const hitA = listA.filter((d) => d.date.slice(0, 7) === m);
+        const hitB = listB.filter((d) => d.date.slice(0, 7) === m);
+        if (hitA.length) lastA = hitA[hitA.length - 1].price;
+        if (hitB.length) lastB = hitB[hitB.length - 1].price;
+        if (lastA !== null && lastB !== null) {
+          out.push({
+            month: m,
+            date: m + "-01",
+            priceA: lastA,
+            priceB: lastB,
+            gap: lastA - lastB
+          });
+        }
+      });
+      return out;
+    }
+
+    function svgEl(tag, attrs) {
+      const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+      return el;
+    }
+
+    function renderModeUI() {
+      const isCompare = state.mode === "compare";
+      $("modeSingle").classList.toggle("active", !isCompare);
+      $("modeCompare").classList.toggle("active", isCompare);
+
+      $("compareSlots").classList.toggle("hidden", !isCompare);
+      $("singleSummary").classList.toggle("hidden", isCompare);
+      $("singleChartCard").classList.toggle("hidden", isCompare);
+
+      $("compareSummary").classList.toggle("hidden", !isCompare);
+      $("comparePriceCard").classList.toggle("hidden", !isCompare);
+      $("compareGapCard").classList.toggle("hidden", !isCompare);
+
+      $("listTitle").textContent = isCompare ? "월별 갭 비교 내역" : "거래 내역";
+
+      const aptA = getApt(state.aptId);
+      const aptB = getApt(state.compareId);
+      $("slotAName").textContent = aptA.shortName;
+      $("slotBName").textContent = aptB.shortName;
+      $("slotABtn").classList.toggle("active", state.activeSlot === "A");
+      $("slotBBtn").classList.toggle("active", state.activeSlot === "B");
+    }
+
+    function formatAptMeta(apt) {
+      const parts = [apt.district];
+      if (apt.built) parts.push(`${apt.built}년식`);
+      if (apt.households) parts.push(`${apt.households.toLocaleString("ko-KR")}세대`);
+      return parts.join(" · ");
+    }
+
+    function renderQuickChips() {
+      const box = $("quickChips");
+      box.innerHTML = "";
+      const targetId = state.mode === "compare" && state.activeSlot === "B" ? state.compareId : state.aptId;
+
+      APARTMENTS.slice(0, 12).forEach((apt) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip" + (apt.id === targetId ? " active" : "");
+        btn.textContent = apt.shortName;
+        btn.addEventListener("click", () => selectAptForCurrentSlot(apt.id));
+        box.appendChild(btn);
+      });
+    }
+
+    function renderSearchResults() {
+      const box = $("searchResults");
+      const q = state.query.trim().toLowerCase();
+      $("clearBtn").classList.toggle("visible", q.length > 0);
+
+      const matches = APARTMENTS.filter((apt) => {
+        if (!q) return true;
+        return apt.name.toLowerCase().includes(q) || apt.district.toLowerCase().includes(q);
+      });
+
+      const targetId = state.mode === "compare" && state.activeSlot === "B" ? state.compareId : state.aptId;
+
+      box.innerHTML = "";
+      if (matches.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty-msg";
+        empty.textContent = `"${state.query}"와 일치하는 예시 아파트가 없어요. 금호, 옥수, 성수, 잠실, 반포로 검색해 보세요.`;
+        box.appendChild(empty);
+        return;
+      }
+
+      matches.slice(0, 40).forEach((apt) => {
+        const repSize = Object.keys(apt.sizes).includes("84㎡") ? "84㎡" : Object.keys(apt.sizes)[0];
+        const latest = apt.sizes[repSize][apt.sizes[repSize].length - 1];
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "apt-option" + (apt.id === targetId ? " selected" : "");
+        btn.innerHTML = `
+          <div>
+            <div class="apt-opt-name">${apt.name}</div>
+            <div class="apt-opt-sub">${formatAptMeta(apt)}</div>
+          </div>
+          <div class="apt-opt-price">${formatKoreanPrice(latest.price)}</div>
+        `;
+        btn.addEventListener("click", () => selectAptForCurrentSlot(apt.id));
+        box.appendChild(btn);
+      });
+    }
+
+    function selectAptForCurrentSlot(id) {
+      if (state.mode === "compare") {
+        if (state.activeSlot === "A") {
+          state.aptId = id;
+          localStorage.setItem(KEYS.aptA, id);
+          if (state.compareId === id) {
+            const alt = APARTMENTS.find((a) => a.id !== id);
+            if (alt) { state.compareId = alt.id; localStorage.setItem(KEYS.aptB, alt.id); }
+          }
+        } else {
+          state.compareId = id;
+          localStorage.setItem(KEYS.aptB, id);
+          if (state.aptId === id) {
+            const alt = APARTMENTS.find((a) => a.id !== id);
+            if (alt) { state.aptId = alt.id; localStorage.setItem(KEYS.aptA, alt.id); }
+          }
+        }
+        state.activeGapIndex = -1;
+      } else {
+        state.aptId = id;
+        state.activeIndex = -1;
+        localStorage.setItem(KEYS.aptA, id);
+      }
+      renderAll();
+    }
+
+    function renderSingle() {
+      const apt = getApt(state.aptId);
+      const size = ensureSize(apt);
+      state.size = size;
+      const items = filterByPeriod(apt.sizes[size] || [], state.period);
+
+      $("aptTitle").textContent = apt.name;
+      $("aptMeta").textContent = formatAptMeta(apt);
+
+      const sizeBox = $("sizeGroup");
+      sizeBox.innerHTML = "";
+      Object.keys(apt.sizes).forEach((sz) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip" + (sz === size ? " active" : "");
+        btn.textContent = `전용 ${sz}`;
+        btn.addEventListener("click", () => {
+          state.size = sz;
+          state.activeIndex = -1;
+          localStorage.setItem(KEYS.size, sz);
+          renderSingle();
+        });
+        sizeBox.appendChild(btn);
+      });
+
+      document.querySelectorAll("#periodGroup .chip").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.period === state.period);
+      });
+
+      if (items.length > 0) {
+        const latest = items[items.length - 1];
+        const prev = items.length >= 2 ? items[items.length - 2] : null;
+        $("priceMain").innerHTML = `${formatMainNumber(latest.price)}<span class="price-unit">억 원</span>`;
+        const pill = $("priceDelta");
+        if (prev) {
+          const diff = latest.price - prev.price;
+          const pct = ((diff / prev.price) * 100).toFixed(1);
+          pill.className = "delta-pill " + (diff > 0 ? "rise" : diff < 0 ? "fall" : "flat");
+          pill.textContent = diff === 0 ? "보합 (0.0%)" : `${formatSignedPrice(diff)} (${diff > 0 ? "+" : ""}${pct}%)`;
+        } else {
+          pill.className = "delta-pill flat";
+          pill.textContent = "비교 거래 없음";
+        }
+        $("priceSub").textContent = `${formatDateFull(latest.date)} · ${latest.floor}층 · 전용 ${size} 기준 (${formatKoreanPrice(latest.price)})`;
+
+        const prices = items.map((d) => d.price);
+        $("statHigh").textContent = formatKoreanPrice(Math.max(...prices));
+        $("statLow").textContent = formatKoreanPrice(Math.min(...prices));
+        $("statCount").textContent = `${items.length}건`;
+      }
+
+      renderSingleChart(items);
+
+      const list = $("txList");
+      list.innerHTML = "";
+      const rev = items.slice().reverse();
+      rev.forEach((item, idx) => {
+        const prev = rev[idx + 1];
+        let diffClass = "flat";
+        let diffLabel = "이전 거래 없음";
+        if (prev) {
+          const diff = item.price - prev.price;
+          if (diff > 0) { diffClass = "rise"; diffLabel = `▲ ${formatKoreanPrice(diff)}`; }
+          else if (diff < 0) { diffClass = "fall"; diffLabel = `▼ ${formatKoreanPrice(Math.abs(diff))}`; }
+          else { diffLabel = "변동 없음"; }
+        }
+        const row = document.createElement("div");
+        row.className = "tx-row";
+        row.innerHTML = `
+          <div>
+            <div class="tx-date">${formatDateFull(item.date)}</div>
+            <div class="tx-meta">${item.floor ? `${item.floor}층` : "층 정보 없음"} · ${item.dealType || (isLiveData ? "매매" : "중개거래(예시)")}</div>
+          </div>
+          <div class="tx-right">
+            <div class="tx-price">${formatKoreanPrice(item.price)}</div>
+            <div class="tx-diff ${diffClass}">${diffLabel}</div>
+          </div>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    function renderSingleChart(items) {
+      const svg = $("chartSvg");
+      svg.innerHTML = "";
+      if (items.length === 0) return;
+
+      const W = 640, H = 240, padL = 50, padR = 18, padT = 20, padB = 34;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const prices = items.map((d) => d.price);
+      const minP = Math.min(...prices), maxP = Math.max(...prices);
+      const span = Math.max(maxP - minP, 5000);
+      const yMin = Math.floor((minP - span * 0.18) / 1000) * 1000;
+      const yMax = Math.ceil((maxP + span * 0.18) / 1000) * 1000;
+      const xAt = (i) => items.length === 1 ? padL + plotW / 2 : padL + (i / (items.length - 1)) * plotW;
+      const yAt = (p) => padT + ((yMax - p) / (yMax - yMin)) * plotH;
+
+      for (let i = 0; i <= 4; i++) {
+        const v = yMin + ((yMax - yMin) * i) / 4;
+        const y = yAt(v);
+        svg.appendChild(svgEl("line", { x1: padL, y1: y, x2: W - padR, y2: y, class: "grid-line" }));
+        const lbl = svgEl("text", { x: padL - 8, y: y + 4, "text-anchor": "end", class: "axis-text" });
+        lbl.textContent = formatAxisPrice(v);
+        svg.appendChild(lbl);
+      }
+
+      const pts = items.map((d, i) => ({ x: xAt(i), y: yAt(d.price), d, i }));
+      const lineD = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+      const areaD = `${lineD} L${pts[pts.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${pts[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+
+      svg.appendChild(svgEl("path", { d: areaD, fill: "var(--chart-fill)" }));
+      svg.appendChild(svgEl("path", { d: lineD, fill: "none", stroke: "var(--text)", "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+
+      const maxLabels = Math.min(items.length, 5);
+      const shown = new Set();
+      for (let k = 0; k < maxLabels; k++) shown.add(maxLabels === 1 ? 0 : Math.round((k / (maxLabels - 1)) * (items.length - 1)));
+      shown.forEach((idx) => {
+        const txt = svgEl("text", { x: xAt(idx), y: H - 10, "text-anchor": "middle", class: "axis-text" });
+        txt.textContent = formatDateShort(items[idx].date);
+        svg.appendChild(txt);
+      });
+
+      const activeIdx = state.activeIndex >= 0 && state.activeIndex < items.length ? state.activeIndex : items.length - 1;
+      const cur = items[activeIdx];
+      const prev = activeIdx > 0 ? items[activeIdx - 1] : null;
+      let diffText = "";
+      if (prev) {
+        const diff = cur.price - prev.price;
+        diffText = diff === 0 ? " · 직전과 동일" : ` · 직전 대비 ${formatSignedPrice(diff)}`;
+      }
+      $("chartTooltip").innerHTML = `
+        <span class="tt-left">${formatDateFull(cur.date)} · ${cur.floor}층${diffText}</span>
+        <span class="tt-price">${formatKoreanPrice(cur.price)}</span>
+      `;
+
+      pts.forEach((p) => {
+        const isActive = p.i === activeIdx;
+        svg.appendChild(svgEl("circle", {
+          cx: p.x, cy: p.y, r: isActive ? 7 : 4.5,
+          fill: isActive ? "var(--key)" : "var(--card)",
+          stroke: "var(--text)", "stroke-width": 2
+        }));
+        const hit = svgEl("circle", { cx: p.x, cy: p.y, r: 20, fill: "transparent", style: "cursor:pointer" });
+        const activate = () => { state.activeIndex = p.i; renderSingleChart(items); };
+        hit.addEventListener("click", activate);
+        hit.addEventListener("mouseenter", activate);
+        svg.appendChild(hit);
+      });
+    }
+
+    function renderCompare() {
+      const aptA = getApt(state.aptId);
+      const aptB = getApt(state.compareId);
+      const shared = commonSizes(aptA, aptB);
+      const size = shared.includes(state.size) ? state.size : shared[shared.length - 1];
+      state.size = size;
+
+      const sizeBox = $("compareSizeGroup");
+      sizeBox.innerHTML = "";
+      shared.forEach((sz) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip" + (sz === size ? " active" : "");
+        btn.textContent = `전용 ${sz}`;
+        btn.addEventListener("click", () => {
+          state.size = sz;
+          state.activeGapIndex = -1;
+          localStorage.setItem(KEYS.size, sz);
+          renderCompare();
+        });
+        sizeBox.appendChild(btn);
+      });
+
+      document.querySelectorAll("#comparePeriodGroup .chip").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.period === state.period);
+      });
+
+      const listA = aptA.sizes[size] || aptA.sizes[Object.keys(aptA.sizes)[0]];
+      const listB = aptB.sizes[size] || aptB.sizes[Object.keys(aptB.sizes)[0]];
+      const series = filterByPeriod(buildMonthlyGapSeries(listA, listB), state.period);
+
+      $("gapTitle").textContent = `${aptA.shortName} − ${aptB.shortName}`;
+      $("gapMeta").textContent = `전용 ${size} 기준 · 양수면 ${aptA.shortName}가 더 높고, 음수면 ${aptB.shortName}가 더 높아요`;
+      $("pairALabel").textContent = aptA.shortName;
+      $("pairBLabel").textContent = aptB.shortName;
+      $("legendA").textContent = aptA.shortName;
+      $("legendB").textContent = aptB.shortName;
+
+      if (series.length > 0) {
+        const latest = series[series.length - 1];
+        const first = series[0];
+        const change = latest.gap - first.gap;
+
+        $("gapMain").innerHTML = `${formatMainNumber(latest.gap)}<span class="price-unit">억 원</span>`;
+        const pill = $("gapDelta");
+        if (change > 0) {
+          pill.className = "delta-pill rise";
+          pill.textContent = `기간 초 대비 ${formatSignedPrice(change)}`;
+        } else if (change < 0) {
+          pill.className = "delta-pill fall";
+          pill.textContent = `기간 초 대비 ${formatSignedPrice(change)}`;
+        } else {
+          pill.className = "delta-pill flat";
+          pill.textContent = "갭 변동 없음";
+        }
+
+        const relation = latest.gap > 0
+          ? `${aptA.shortName}가 ${formatKoreanPrice(latest.gap)} 더 높음`
+          : latest.gap < 0
+            ? `${aptB.shortName}가 ${formatKoreanPrice(Math.abs(latest.gap))} 더 높음`
+            : "두 단지 가격이 같음";
+        $("gapSub").textContent = `${latest.month.replace("-", ".")} 기준 · ${relation}`;
+
+        $("pairAPrice").textContent = formatKoreanPrice(latest.priceA);
+        $("pairBPrice").textContent = formatKoreanPrice(latest.priceB);
+
+        const gaps = series.map((s) => s.gap);
+        const avg = Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length);
+        $("gapAvg").textContent = formatSignedPrice(avg);
+        $("gapMax").textContent = formatSignedPrice(Math.max(...gaps));
+        $("gapMin").textContent = formatSignedPrice(Math.min(...gaps));
+      }
+
+      renderDualChart(series, aptA, aptB);
+      renderGapChart(series, aptA, aptB);
+
+      const list = $("txList");
+      list.innerHTML = "";
+      series.slice().reverse().forEach((s) => {
+        const row = document.createElement("div");
+        row.className = "tx-row";
+        const cls = s.gap > 0 ? "rise" : s.gap < 0 ? "fall" : "flat";
+        row.innerHTML = `
+          <div>
+            <div class="tx-date">${s.month.replace("-", ".")}</div>
+            <div class="tx-meta">${aptA.shortName} ${formatKoreanPrice(s.priceA)} · ${aptB.shortName} ${formatKoreanPrice(s.priceB)}</div>
+          </div>
+          <div class="tx-right">
+            <div class="tx-price">${formatSignedPrice(s.gap)}</div>
+            <div class="tx-diff ${cls}">A − B</div>
+          </div>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    function renderDualChart(series) {
+      const svg = $("dualChartSvg");
+      svg.innerHTML = "";
+      if (series.length === 0) return;
+
+      const W = 640, H = 240, padL = 50, padR = 18, padT = 20, padB = 34;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const all = series.flatMap((s) => [s.priceA, s.priceB]);
+      const minP = Math.min(...all), maxP = Math.max(...all);
+      const span = Math.max(maxP - minP, 8000);
+      const yMin = Math.floor((minP - span * 0.14) / 1000) * 1000;
+      const yMax = Math.ceil((maxP + span * 0.14) / 1000) * 1000;
+      const xAt = (i) => series.length === 1 ? padL + plotW / 2 : padL + (i / (series.length - 1)) * plotW;
+      const yAt = (p) => padT + ((yMax - p) / (yMax - yMin)) * plotH;
+
+      for (let i = 0; i <= 4; i++) {
+        const v = yMin + ((yMax - yMin) * i) / 4;
+        const y = yAt(v);
+        svg.appendChild(svgEl("line", { x1: padL, y1: y, x2: W - padR, y2: y, class: "grid-line" }));
+        const lbl = svgEl("text", { x: padL - 8, y: y + 4, "text-anchor": "end", class: "axis-text" });
+        lbl.textContent = formatAxisPrice(v);
+        svg.appendChild(lbl);
+      }
+
+      const pathA = series.map((s, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(s.priceA).toFixed(1)}`).join(" ");
+      const pathB = series.map((s, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(s.priceB).toFixed(1)}`).join(" ");
+
+      svg.appendChild(svgEl("path", { d: pathB, fill: "none", stroke: "var(--series-b)", "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+      svg.appendChild(svgEl("path", { d: pathA, fill: "none", stroke: "var(--series-a)", "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+
+      const maxLabels = Math.min(series.length, 5);
+      const shown = new Set();
+      for (let k = 0; k < maxLabels; k++) shown.add(maxLabels === 1 ? 0 : Math.round((k / (maxLabels - 1)) * (series.length - 1)));
+      shown.forEach((idx) => {
+        const txt = svgEl("text", { x: xAt(idx), y: H - 10, "text-anchor": "middle", class: "axis-text" });
+        txt.textContent = formatDateShort(series[idx].month);
+        svg.appendChild(txt);
+      });
+    }
+
+    function renderGapChart(series, aptA, aptB) {
+      const svg = $("gapChartSvg");
+      svg.innerHTML = "";
+      if (series.length === 0) return;
+
+      const W = 640, H = 240, padL = 54, padR = 18, padT = 20, padB = 34;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const gaps = series.map((s) => s.gap);
+      const minG = Math.min(...gaps, 0);
+      const maxG = Math.max(...gaps, 0);
+      const span = Math.max(maxG - minG, 5000);
+      const yMin = Math.floor((minG - span * 0.16) / 1000) * 1000;
+      const yMax = Math.ceil((maxG + span * 0.16) / 1000) * 1000;
+      const xAt = (i) => series.length === 1 ? padL + plotW / 2 : padL + (i / (series.length - 1)) * plotW;
+      const yAt = (g) => padT + ((yMax - g) / (yMax - yMin)) * plotH;
+
+      for (let i = 0; i <= 4; i++) {
+        const v = yMin + ((yMax - yMin) * i) / 4;
+        const y = yAt(v);
+        svg.appendChild(svgEl("line", { x1: padL, y1: y, x2: W - padR, y2: y, class: "grid-line" }));
+        const lbl = svgEl("text", { x: padL - 8, y: y + 4, "text-anchor": "end", class: "axis-text" });
+        lbl.textContent = formatAxisPrice(v);
+        svg.appendChild(lbl);
+      }
+
+      if (yMin <= 0 && yMax >= 0) {
+        const y0 = yAt(0);
+        svg.appendChild(svgEl("line", { x1: padL, y1: y0, x2: W - padR, y2: y0, class: "zero-line" }));
+      }
+
+      const pts = series.map((s, i) => ({ x: xAt(i), y: yAt(s.gap), s, i }));
+      const lineD = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+      const baseY = yMin <= 0 && yMax >= 0 ? yAt(0) : padT + plotH;
+      const areaD = `${lineD} L${pts[pts.length - 1].x.toFixed(1)},${baseY.toFixed(1)} L${pts[0].x.toFixed(1)},${baseY.toFixed(1)} Z`;
+
+      svg.appendChild(svgEl("path", { d: areaD, fill: "var(--gap-fill)" }));
+      svg.appendChild(svgEl("path", { d: lineD, fill: "none", stroke: "var(--fall)", "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+
+      const maxLabels = Math.min(series.length, 5);
+      const shown = new Set();
+      for (let k = 0; k < maxLabels; k++) shown.add(maxLabels === 1 ? 0 : Math.round((k / (maxLabels - 1)) * (series.length - 1)));
+      shown.forEach((idx) => {
+        const txt = svgEl("text", { x: xAt(idx), y: H - 10, "text-anchor": "middle", class: "axis-text" });
+        txt.textContent = formatDateShort(series[idx].month);
+        svg.appendChild(txt);
+      });
+
+      const activeIdx = state.activeGapIndex >= 0 && state.activeGapIndex < series.length ? state.activeGapIndex : series.length - 1;
+      const cur = series[activeIdx];
+      $("gapTooltip").innerHTML = `
+        <span class="tt-left">${cur.month.replace("-", ".")} · A ${formatKoreanPrice(cur.priceA)} / B ${formatKoreanPrice(cur.priceB)}</span>
+        <span class="tt-price">${formatSignedPrice(cur.gap)}</span>
+      `;
+
+      pts.forEach((p) => {
+        const isActive = p.i === activeIdx;
+        svg.appendChild(svgEl("circle", {
+          cx: p.x, cy: p.y, r: isActive ? 7 : 4,
+          fill: isActive ? "var(--fall)" : "var(--card)",
+          stroke: "var(--fall)", "stroke-width": 2
+        }));
+        const hit = svgEl("circle", { cx: p.x, cy: p.y, r: 18, fill: "transparent", style: "cursor:pointer" });
+        const activate = () => { state.activeGapIndex = p.i; renderGapChart(series, aptA, aptB); };
+        hit.addEventListener("click", activate);
+        hit.addEventListener("mouseenter", activate);
+        svg.appendChild(hit);
+      });
+    }
+
+    function renderAll() {
+      renderModeUI();
+      renderQuickChips();
+      renderSearchResults();
+      if (state.mode === "compare") renderCompare();
+      else renderSingle();
+    }
+
+    // Events
+    $("modeSingle").addEventListener("click", () => {
+      state.mode = "single";
+      localStorage.setItem(KEYS.mode, "single");
+      renderAll();
+    });
+
+    $("modeCompare").addEventListener("click", () => {
+      state.mode = "compare";
+      localStorage.setItem(KEYS.mode, "compare");
+      renderAll();
+    });
+
+    $("slotABtn").addEventListener("click", () => {
+      state.activeSlot = "A";
+      renderAll();
+    });
+
+    $("slotBBtn").addEventListener("click", () => {
+      state.activeSlot = "B";
+      renderAll();
+    });
+
+    $("swapBtn").addEventListener("click", () => {
+      const tmp = state.aptId;
+      state.aptId = state.compareId;
+      state.compareId = tmp;
+      localStorage.setItem(KEYS.aptA, state.aptId);
+      localStorage.setItem(KEYS.aptB, state.compareId);
+      state.activeGapIndex = -1;
+      renderAll();
+    });
+
+    $("searchInput").addEventListener("input", (e) => {
+      state.query = e.target.value;
+      renderSearchResults();
+    });
+
+    $("clearBtn").addEventListener("click", () => {
+      state.query = "";
+      $("searchInput").value = "";
+      renderSearchResults();
+      $("searchInput").focus();
+    });
+
+    document.querySelectorAll("#periodGroup .chip, #comparePeriodGroup .chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.period = btn.dataset.period;
+        state.activeIndex = -1;
+        state.activeGapIndex = -1;
+        localStorage.setItem(KEYS.period, state.period);
+        renderAll();
+      });
+    });
+
+    async function loadRealData() {
+      try {
+        const resp = await fetch("./data/apt_data.json", { cache: "no-store" });
+        if (!resp.ok) return;
+        const json = await resp.json();
+        if (!json || !Array.isArray(json.apartments) || json.apartments.length === 0) return;
+
+        APARTMENTS = json.apartments;
+        isLiveData = true;
+
+        if (!APARTMENTS.some((a) => a.id === state.aptId)) {
+          state.aptId = APARTMENTS[0].id;
+        }
+        if (!APARTMENTS.some((a) => a.id === state.compareId) || state.compareId === state.aptId) {
+          state.compareId = (APARTMENTS[1] || APARTMENTS[0]).id;
+        }
+
+        const badge = $("dataBadge");
+        badge.textContent = "국토부 실거래가 연동됨";
+        badge.classList.add("live");
+
+        const regions = Array.isArray(json.districts) ? json.districts.join(", ") : "";
+        const updated = json.updatedAt ? ` · 업데이트: ${json.updatedAt}` : "";
+        $("dataNotice").innerHTML = `출처: <strong>${json.source || "국토교통부 아파트 매매 실거래가 자료"}</strong>${regions ? ` (${regions})` : ""}${updated}. 해제(취소)된 거래는 제외했으며, 두 단지 갭 비교는 월별 직전 유효 거래가 기준으로 계산합니다.`;
+
+        renderAll();
+      } catch (e) {
+        // data/apt_data.json이 아직 없으면 연습용 샘플 데이터를 유지
+      }
+    }
+
+    renderAll();
+    loadRealData();
+  </script>
+</body>
+</html>
