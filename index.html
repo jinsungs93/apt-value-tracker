@@ -226,6 +226,44 @@
     .text-btn:active { transform: scale(0.96); }
 
     /* Search */
+    .region-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .region-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--quiet);
+      white-space: nowrap;
+    }
+
+    .region-select {
+      appearance: none;
+      flex: 1;
+      height: 44px;
+      padding: 0 36px 0 14px;
+      border: 0;
+      border-radius: 12px;
+      background: var(--fill);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      outline: none;
+      background-image: linear-gradient(45deg, transparent 50%, var(--quiet) 50%), linear-gradient(135deg, var(--quiet) 50%, transparent 50%);
+      background-position: calc(100% - 18px) 19px, calc(100% - 13px) 19px;
+      background-size: 5px 5px, 5px 5px;
+      background-repeat: no-repeat;
+    }
+
+    .region-select:focus {
+      box-shadow: 0 0 0 2px var(--key);
+    }
+
     .search-box {
       position: relative;
       display: flex;
@@ -594,6 +632,11 @@
           </div>
         </div>
 
+        <div id="regionBar" class="region-bar hidden">
+          <span id="regionLabel" class="region-label">지역 선택</span>
+          <select id="regionSelect" class="region-select" aria-label="서울 자치구 선택"></select>
+        </div>
+
         <div class="search-box">
           <input
             id="searchInput"
@@ -898,19 +941,27 @@
 
     let APARTMENTS = SAMPLE_APARTMENTS.slice();
     let isLiveData = false;
+    let isMultiRegion = false;
+    let regionsList = [];
+    const regionCache = {};
+    const aptIndex = {};
 
     const KEYS = {
       mode: "apt_mode",
       aptA: "selected_apt_id",
       aptB: "compare_apt_id",
       size: "selected_size",
-      period: "selected_period"
+      period: "selected_period",
+      regionA: "selected_region_a",
+      regionB: "selected_region_b"
     };
 
     const state = {
       mode: localStorage.getItem(KEYS.mode) || "single",
       aptId: localStorage.getItem(KEYS.aptA) || "geumho-e",
       compareId: localStorage.getItem(KEYS.aptB) || "oksu-park",
+      regionA: localStorage.getItem(KEYS.regionA) || "11200",
+      regionB: localStorage.getItem(KEYS.regionB) || "11200",
       activeSlot: "A",
       size: localStorage.getItem(KEYS.size) || "84㎡",
       period: localStorage.getItem(KEYS.period) || "all",
@@ -921,8 +972,13 @@
 
     const $ = (id) => document.getElementById(id);
 
+    function registerApartments(list) {
+      list.forEach((a) => { aptIndex[a.id] = a; });
+    }
+    registerApartments(SAMPLE_APARTMENTS);
+
     function getApt(id) {
-      return APARTMENTS.find((a) => a.id === id) || APARTMENTS[0];
+      return aptIndex[id] || APARTMENTS.find((a) => a.id === id) || APARTMENTS[0];
     }
 
     function formatKoreanPrice(manwon) {
@@ -1047,6 +1103,29 @@
       if (apt.built) parts.push(`${apt.built}년식`);
       if (apt.households) parts.push(`${apt.households.toLocaleString("ko-KR")}세대`);
       return parts.join(" · ");
+    }
+
+    function renderRegionBar() {
+      const bar = $("regionBar");
+      bar.classList.toggle("hidden", !isMultiRegion || regionsList.length === 0);
+      if (!isMultiRegion || regionsList.length === 0) return;
+
+      const activeCode = (state.mode === "compare" && state.activeSlot === "B") ? state.regionB : state.regionA;
+      $("regionLabel").textContent = state.mode === "compare"
+        ? (state.activeSlot === "B" ? "B 지역" : "A 지역")
+        : "자치구";
+
+      const sel = $("regionSelect");
+      if (sel.options.length !== regionsList.length) {
+        sel.innerHTML = "";
+        regionsList.forEach((r) => {
+          const opt = document.createElement("option");
+          opt.value = r.code;
+          opt.textContent = `${r.name} (${r.apartmentCount}개 단지)`;
+          sel.appendChild(opt);
+        });
+      }
+      sel.value = activeCode;
     }
 
     function renderQuickChips() {
@@ -1486,6 +1565,7 @@
 
     function renderAll() {
       renderModeUI();
+      renderRegionBar();
       renderQuickChips();
       renderSearchResults();
       if (state.mode === "compare") renderCompare();
@@ -1507,11 +1587,17 @@
 
     $("slotABtn").addEventListener("click", () => {
       state.activeSlot = "A";
+      if (isMultiRegion && regionCache[state.regionA]) {
+        APARTMENTS = regionCache[state.regionA];
+      }
       renderAll();
     });
 
     $("slotBBtn").addEventListener("click", () => {
       state.activeSlot = "B";
+      if (isMultiRegion && regionCache[state.regionB]) {
+        APARTMENTS = regionCache[state.regionB];
+      }
       renderAll();
     });
 
@@ -1519,8 +1605,17 @@
       const tmp = state.aptId;
       state.aptId = state.compareId;
       state.compareId = tmp;
+      const tmpR = state.regionA;
+      state.regionA = state.regionB;
+      state.regionB = tmpR;
       localStorage.setItem(KEYS.aptA, state.aptId);
       localStorage.setItem(KEYS.aptB, state.compareId);
+      localStorage.setItem(KEYS.regionA, state.regionA);
+      localStorage.setItem(KEYS.regionB, state.regionB);
+      if (isMultiRegion) {
+        const curCode = state.activeSlot === "B" ? state.regionB : state.regionA;
+        if (regionCache[curCode]) APARTMENTS = regionCache[curCode];
+      }
       state.activeGapIndex = -1;
       renderAll();
     });
@@ -1547,7 +1642,97 @@
       });
     });
 
+    async function fetchRegionData(code) {
+      if (regionCache[code]) return regionCache[code];
+      const resp = await fetch(`./data/${code}.json`, { cache: "no-store" });
+      if (!resp.ok) throw new Error(`Failed to load ${code}`);
+      const json = await resp.json();
+      regionCache[code] = json.apartments || [];
+      registerApartments(regionCache[code]);
+      return regionCache[code];
+    }
+
+    async function switchActiveRegion(code) {
+      try {
+        const list = await fetchRegionData(code);
+        if (state.mode === "compare" && state.activeSlot === "B") {
+          state.regionB = code;
+          localStorage.setItem(KEYS.regionB, code);
+        } else {
+          state.regionA = code;
+          localStorage.setItem(KEYS.regionA, code);
+        }
+        APARTMENTS = list;
+        if (list.length > 0) {
+          if (state.mode === "compare" && state.activeSlot === "B") {
+            if (!list.some((a) => a.id === state.compareId)) {
+              state.compareId = list[0].id;
+              localStorage.setItem(KEYS.aptB, state.compareId);
+            }
+          } else {
+            if (!list.some((a) => a.id === state.aptId)) {
+              state.aptId = list[0].id;
+              localStorage.setItem(KEYS.aptA, state.aptId);
+            }
+          }
+        }
+        state.activeIndex = -1;
+        state.activeGapIndex = -1;
+        renderAll();
+      } catch (e) {
+        // ignore
+      }
+    }
+
+    $("regionSelect").addEventListener("change", (e) => {
+      switchActiveRegion(e.target.value);
+    });
+
     async function loadRealData() {
+      // 1) 서울 25개 구 분할 구조(data/regions.json) 우선 시도
+      try {
+        const resp = await fetch("./data/regions.json", { cache: "no-store" });
+        if (resp.ok) {
+          const meta = await resp.json();
+          if (meta && Array.isArray(meta.regions) && meta.regions.length > 0) {
+            regionsList = meta.regions;
+            isMultiRegion = true;
+            isLiveData = true;
+
+            if (!regionsList.some((r) => r.code === state.regionA)) {
+              state.regionA = regionsList.some((r) => r.code === "11200") ? "11200" : regionsList[0].code;
+            }
+            if (!regionsList.some((r) => r.code === state.regionB)) {
+              state.regionB = state.regionA;
+            }
+
+            const listA = await fetchRegionData(state.regionA);
+            const listB = state.regionB === state.regionA ? listA : await fetchRegionData(state.regionB);
+
+            APARTMENTS = listA;
+            if (listA.length > 0 && !listA.some((a) => a.id === state.aptId)) {
+              state.aptId = listA[0].id;
+            }
+            if (listB.length > 0 && !listB.some((a) => a.id === state.compareId)) {
+              state.compareId = (listB[1] && state.regionB === state.regionA ? listB[1] : listB[0]).id;
+            }
+
+            const badge = $("dataBadge");
+            badge.textContent = `국토부 실거래가 · 서울 ${regionsList.length}개 구`;
+            badge.classList.add("live");
+
+            const updated = meta.updatedAt ? ` · 업데이트: ${meta.updatedAt}` : "";
+            $("dataNotice").innerHTML = `출처: <strong>${meta.source || "국토교통부 아파트 매매 실거래가 자료"}</strong> (서울 ${regionsList.length}개 자치구)${updated}. 해제(취소)된 거래는 제외했으며, 다른 구 단지끼리도 갭 비교가 가능합니다.`;
+
+            renderAll();
+            return;
+          }
+        }
+      } catch (e) {
+        // regions.json 없으면 단일 파일(apt_data.json)로 fallback
+      }
+
+      // 2) 단일 구 구조(data/apt_data.json) 시도
       try {
         const resp = await fetch("./data/apt_data.json", { cache: "no-store" });
         if (!resp.ok) return;
@@ -1555,6 +1740,7 @@
         if (!json || !Array.isArray(json.apartments) || json.apartments.length === 0) return;
 
         APARTMENTS = json.apartments;
+        registerApartments(APARTMENTS);
         isLiveData = true;
 
         if (!APARTMENTS.some((a) => a.id === state.aptId)) {
@@ -1574,7 +1760,7 @@
 
         renderAll();
       } catch (e) {
-        // data/apt_data.json이 아직 없으면 연습용 샘플 데이터를 유지
+        // data 파일이 아직 없으면 연습용 샘플 데이터를 유지
       }
     }
 
