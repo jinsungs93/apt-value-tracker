@@ -4,6 +4,7 @@ import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 
 # ---------------------------------------------------------
@@ -37,8 +38,9 @@ DISTRICTS = [
     ("11740", "강동구"),
 ]
 
-# 최근 몇 개월치를 수집할지 (25개 구 × 36개월 = 900회 호출, 일일 한도 10,000건 내 여유)
-MONTHS = 36
+TOTAL_MONTHS = 36          # 전체 보관 기간: 최근 3년(36개월)
+REFRESH_MONTHS = 3         # 기존 파일이 있을 때 매일 다시 조회할 최근 개월 수
+MAX_WORKERS = 5            # 동시 요청 수 (너무 높이면 서버가 끊을 수 있어 5개 권장)
 
 DATA_DIR = "data"
 REGIONS_PATH = os.path.join(DATA_DIR, "regions.json")
@@ -77,7 +79,7 @@ def request_xml(encoded_key: str, lawd_cd: str, deal_ymd: str, page_no: int, num
         "Connection": "close",
     }
 
-    for attempt in range(1, 5):
+    for attempt in range(1, 4):
         base_url = API_URLS[0] if attempt <= 2 else API_URLS[1]
         url = (
             f"{base_url}?serviceKey={encoded_key}"
@@ -88,19 +90,17 @@ def request_xml(encoded_key: str, lawd_cd: str, deal_ymd: str, page_no: int, num
         )
         try:
             req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=45) as resp:
+            with urllib.request.urlopen(req, timeout=20) as resp:
                 return resp.read().decode("utf-8", errors="replace")
         except Exception as exc:
             last_err = exc
-            wait = attempt * 2
-            print(f"  재시도 {attempt}/4 ({lawd_cd} {deal_ymd} p{page_no}): {exc} -> {wait}초 대기")
-            time.sleep(wait)
+            time.sleep(attempt * 1.5)
 
     raise RuntimeError(f"요청 실패 ({lawd_cd} {deal_ymd} p{page_no}): {last_err}")
 
 
 def fetch_month(encoded_key: str, lawd_cd: str, deal_ymd: str):
-    all_items = []
+    all_rows = []
     page_no = 1
     num_of_rows = 1000
 
@@ -114,24 +114,77 @@ def fetch_month(encoded_key: str, lawd_cd: str, deal_ymd: str):
             raise RuntimeError(f"API 오류 ({lawd_cd} {deal_ymd}): [{result_code}] {result_msg}")
 
         items = root.findall(".//body/items/item")
-        all_items.extend(items)
+        for it in items:
+            if text(it, "cdealType") == "O":
+                continue
+
+            apt_name = text(it, "aptNm")
+            umd_nm = text(it, "umdNm")
+            amount_str = text(it, "dealAmount").replace(",", "")
+            area_str = text(it, "excluUseAr")
+            y = text(it, "dealYear")
+            m = text(it, "dealMonth")
+            d = text(it, "dealDay")
+            floor_str = text(it, "floor")
+            build_str = text(it, "buildYear")
+            dealing_gbn = text(it, "dealingGbn")
+
+            if not (apt_name and amount_str.isdigit() and y and m and d):
+                continue
+            try:
+                area_label = f"{int(float(area_str))}㎡"
+            except ValueError:
+                continue
+
+            all_rows.append({
+                "apt_name": apt_name,
+                "umd_nm": umd_nm,
+                "area": area_label,
+                "date": f"{int(y):04d}-{int(m):02d}-{int(d):02d}",
+                "price": int(amount_str),
+                "floor": int(floor_str) if floor_str.lstrip("-").isdigit() else None,
+                "built": int(build_str) if build_str.isdigit() else None,
+                "dealType": dealing_gbn or "",
+            })
 
         total_str = text(root, ".//body/totalCount")
         total_count = int(total_str) if total_str.isdigit() else len(items)
         if page_no * num_of_rows >= total_count or len(items) == 0:
             break
         page_no += 1
-        time.sleep(0.3)
 
-    return all_items
+    return deal_ymd, all_rows
 
 
-def normalize_area(area_str: str):
+def load_existing_district(out_path: str, keep_months: set, refresh_set: set):
+    apt_map = {}
+    if not os.path.exists(out_path):
+        return apt_map, set()
+
     try:
-        val = float(area_str)
-    except ValueError:
-        return None
-    return f"{int(val)}㎡"
+        with open(out_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return apt_map, set()
+
+    existing_months = set()
+    for apt in data.get("apartments", []):
+        kept_sizes = {}
+        for sz, rows in apt.get("sizes", {}).items():
+            kept = []
+            for r in rows:
+                ym = r["date"][:7].replace("-", "")
+                if ym in keep_months and ym not in refresh_set:
+                    kept.append(r)
+                    existing_months.add(ym)
+            if kept:
+                kept_sizes[sz] = kept
+        if kept_sizes:
+            copy_apt = dict(apt)
+            copy_apt["sizes"] = kept_sizes
+            apt_map[apt["id"]] = copy_apt
+
+    return apt_map, existing_months
 
 
 def main():
@@ -142,11 +195,13 @@ def main():
             "GitHub 저장소 Settings → Secrets and variables → Actions에 등록해 주세요."
         )
 
-    # Encoding/Decoding 어떤 키를 Secrets에 넣어도 정상 동작하도록 처리
     decoded_key = urllib.parse.unquote(service_key)
     encoded_key = urllib.parse.quote(decoded_key, safe="")
 
-    months = get_recent_months(MONTHS)
+    all_months = get_recent_months(TOTAL_MONTHS)
+    keep_set = set(all_months)
+    refresh_set = set(all_months[-REFRESH_MONTHS:])
+
     kst = timezone(timedelta(hours=9))
     updated_at = datetime.now(kst).strftime("%Y-%m-%d %H:%M KST")
 
@@ -155,65 +210,48 @@ def main():
     failed_months = []
     total_all_trades = 0
 
-    for lawd_cd, gu_name in DISTRICTS:
+    for idx, (lawd_cd, gu_name) in enumerate(DISTRICTS, start=1):
         district_label = f"서울 {gu_name}"
-        print(f"=== {district_label} ({lawd_cd}) 수집 시작 ===")
-        apt_map = {}
+        out_path = os.path.join(DATA_DIR, f"{lawd_cd}.json")
 
-        for ym in months:
-            try:
-                items = fetch_month(encoded_key, lawd_cd, ym)
-            except Exception as exc:
-                print(f"  건너뜀 ({ym}): {exc}")
-                failed_months.append(f"{lawd_cd}-{ym}")
-                continue
+        apt_map, cached_months = load_existing_district(out_path, keep_set, refresh_set)
+        target_months = [ym for ym in all_months if (ym in refresh_set or ym not in cached_months)]
 
-            for it in items:
-                if text(it, "cdealType") == "O":
-                    continue
+        print(f"[{idx}/25] {district_label} ({lawd_cd}) — 조회 대상 {len(target_months)}개월 (기존 유지 {len(cached_months)}개월)", flush=True)
 
-                apt_name = text(it, "aptNm")
-                umd_nm = text(it, "umdNm")
-                amount_str = text(it, "dealAmount").replace(",", "")
-                area_label = normalize_area(text(it, "excluUseAr"))
-                y = text(it, "dealYear")
-                m = text(it, "dealMonth")
-                d = text(it, "dealDay")
-                floor_str = text(it, "floor")
-                build_str = text(it, "buildYear")
-                dealing_gbn = text(it, "dealingGbn")
-
-                if not (apt_name and amount_str.isdigit() and area_label and y and m and d):
-                    continue
-
-                price = int(amount_str)
-                date_iso = f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
-                floor = int(floor_str) if floor_str.lstrip("-").isdigit() else None
-                built = int(build_str) if build_str.isdigit() else None
-
-                apt_id = f"{lawd_cd}-{umd_nm}-{apt_name}".replace(" ", "_")
-                if apt_id not in apt_map:
-                    short_name = apt_name if len(apt_name) <= 10 else apt_name[:10] + "…"
-                    apt_map[apt_id] = {
-                        "id": apt_id,
-                        "name": apt_name,
-                        "shortName": short_name,
-                        "district": f"{district_label} {umd_nm}".strip(),
-                        "regionCode": lawd_cd,
-                        "built": built,
-                        "households": None,
-                        "sizes": {},
-                    }
-
-                sizes = apt_map[apt_id]["sizes"]
-                sizes.setdefault(area_label, []).append({
-                    "date": date_iso,
-                    "price": price,
-                    "floor": floor,
-                    "dealType": dealing_gbn or "",
-                })
-
-            time.sleep(0.2)
+        ok_count = 0
+        fail_count = 0
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+            futures = {pool.submit(fetch_month, encoded_key, lawd_cd, ym): ym for ym in target_months}
+            for fut in as_completed(futures):
+                ym = futures[fut]
+                try:
+                    _, rows = fut.result()
+                    ok_count += 1
+                    for r in rows:
+                        apt_id = f"{lawd_cd}-{r['umd_nm']}-{r['apt_name']}".replace(" ", "_")
+                        if apt_id not in apt_map:
+                            nm = r["apt_name"]
+                            apt_map[apt_id] = {
+                                "id": apt_id,
+                                "name": nm,
+                                "shortName": nm if len(nm) <= 10 else nm[:10] + "…",
+                                "district": f"{district_label} {r['umd_nm']}".strip(),
+                                "regionCode": lawd_cd,
+                                "built": r["built"],
+                                "households": None,
+                                "sizes": {},
+                            }
+                        apt_map[apt_id]["sizes"].setdefault(r["area"], []).append({
+                            "date": r["date"],
+                            "price": r["price"],
+                            "floor": r["floor"],
+                            "dealType": r["dealType"],
+                        })
+                except Exception as exc:
+                    fail_count += 1
+                    failed_months.append(f"{lawd_cd}-{ym}")
+                    print(f"  건너뜀 ({ym}): {exc}", flush=True)
 
         apartments = []
         trade_count = 0
@@ -232,7 +270,6 @@ def main():
             apt.pop("_total", None)
 
         if apartments:
-            out_path = os.path.join(DATA_DIR, f"{lawd_cd}.json")
             with open(out_path, "w", encoding="utf-8") as f:
                 json.dump(
                     {
@@ -254,14 +291,14 @@ def main():
                 "tradeCount": trade_count,
             })
             total_all_trades += trade_count
-            print(f"  저장 완료: 단지 {len(apartments)}개, 거래 {trade_count}건 -> {out_path}")
+            print(f"  완료: 성공 {ok_count}/실패 {fail_count} · 단지 {len(apartments)}개, 거래 {trade_count}건", flush=True)
         else:
-            print(f"  경고: {district_label} 저장할 데이터 없음")
+            print(f"  경고: {district_label} 저장할 데이터 없음 (실패 {fail_count})", flush=True)
 
     if not regions_meta:
         raise RuntimeError(
             "가져온 서울 구 데이터가 0건입니다. "
-            f"실패한 월: {', '.join(failed_months[:10]) or '없음'}"
+            f"실패한 월(일부): {', '.join(failed_months[:10]) or '없음'}"
         )
 
     with open(REGIONS_PATH, "w", encoding="utf-8") as f:
@@ -269,7 +306,7 @@ def main():
             {
                 "source": "국토교통부 아파트 매매 실거래가 자료 (data.go.kr)",
                 "updatedAt": updated_at,
-                "months": months,
+                "months": all_months,
                 "regions": regions_meta,
             },
             f,
@@ -277,9 +314,9 @@ def main():
             separators=(",", ":"),
         )
 
-    print(f"=== 전체 완료: {len(regions_meta)}개 구, 총 거래 {total_all_trades}건 ===")
+    print(f"=== 전체 완료: {len(regions_meta)}개 구, 총 거래 {total_all_trades}건 ===", flush=True)
     if failed_months:
-        print(f"일부 건너뛴 월({len(failed_months)}건): {', '.join(failed_months[:15])}")
+        print(f"일부 건너뛴 월({len(failed_months)}건): {', '.join(failed_months[:15])}", flush=True)
 
 
 if __name__ == "__main__":

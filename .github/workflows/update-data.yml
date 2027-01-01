@@ -24,7 +24,7 @@ jobs:
       - name: 서울 전체 25개 구 실거래가 데이터 가져오기
         env:
           DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
-        run: python fetch_apt_data.py
+        run: python -u fetch_apt_data.py
 
       - name: 변경된 데이터 저장하기
         run: |
