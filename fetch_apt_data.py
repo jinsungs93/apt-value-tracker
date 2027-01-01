@@ -1,5 +1,7 @@
 import json
 import os
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -26,7 +28,10 @@ MONTHS = 12
 # 결과 파일 저장 경로
 OUTPUT_PATH = os.path.join("data", "apt_data.json")
 
-API_URL = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade"
+API_URLS = [
+    "https://apis.data.go.kr/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade",
+    "http://apis.data.go.kr/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade",
+]
 
 
 def get_recent_months(count: int):
@@ -49,6 +54,36 @@ def text(el, tag):
     return val.strip() if val else ""
 
 
+def request_xml(encoded_key: str, lawd_cd: str, deal_ymd: str, page_no: int, num_of_rows: int):
+    last_err = None
+    headers = {
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
+        "Accept": "application/xml,text/xml,*/*;q=0.9",
+        "Connection": "close",
+    }
+
+    for attempt in range(1, 5):
+        base_url = API_URLS[0] if attempt <= 2 else API_URLS[1]
+        url = (
+            f"{base_url}?serviceKey={encoded_key}"
+            f"&LAWD_CD={lawd_cd}"
+            f"&DEAL_YMD={deal_ymd}"
+            f"&pageNo={page_no}"
+            f"&numOfRows={num_of_rows}"
+        )
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                return resp.read().decode("utf-8", errors="replace")
+        except Exception as exc:
+            last_err = exc
+            wait = attempt * 2
+            print(f"  재시도 {attempt}/4 ({lawd_cd} {deal_ymd} p{page_no}): {exc} -> {wait}초 대기")
+            time.sleep(wait)
+
+    raise RuntimeError(f"요청 실패 ({lawd_cd} {deal_ymd} p{page_no}): {last_err}")
+
+
 def fetch_month(service_key: str, lawd_cd: str, deal_ymd: str):
     # Encoding/Decoding 어떤 키를 Secrets에 넣어도 정상 동작하도록 처리
     decoded_key = urllib.parse.unquote(service_key)
@@ -59,17 +94,7 @@ def fetch_month(service_key: str, lawd_cd: str, deal_ymd: str):
     num_of_rows = 1000
 
     while True:
-        url = (
-            f"{API_URL}?serviceKey={encoded_key}"
-            f"&LAWD_CD={lawd_cd}"
-            f"&DEAL_YMD={deal_ymd}"
-            f"&pageNo={page_no}"
-            f"&numOfRows={num_of_rows}"
-        )
-        req = urllib.request.Request(url, headers={"User-Agent": "apt-price-tracker/1.0"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-
+        raw = request_xml(encoded_key, lawd_cd, deal_ymd, page_no, num_of_rows)
         root = ET.fromstring(raw)
         result_code = text(root, ".//header/resultCode")
         result_msg = text(root, ".//header/resultMsg")
@@ -85,6 +110,7 @@ def fetch_month(service_key: str, lawd_cd: str, deal_ymd: str):
         if page_no * num_of_rows >= total_count or len(items) == 0:
             break
         page_no += 1
+        time.sleep(0.5)
 
     return all_items
 
@@ -94,7 +120,6 @@ def normalize_area(area_str: str):
         val = float(area_str)
     except ValueError:
         return None
-    # 전용면적 소수점을 버리고 정수㎡로 묶어서 같은 평형끼리 비교하기 쉽게 정리 (예: 84.97 -> "84㎡")
     bucket = int(val)
     return f"{bucket}㎡"
 
@@ -109,11 +134,18 @@ def main():
 
     months = get_recent_months(MONTHS)
     apt_map = {}
+    failed_months = []
 
     for lawd_cd, district_name in DISTRICTS:
         for ym in months:
             print(f"조회 중: {district_name} ({lawd_cd}) {ym} ...")
-            items = fetch_month(service_key, lawd_cd, ym)
+            try:
+                items = fetch_month(service_key, lawd_cd, ym)
+                print(f"  수신: {len(items)}건")
+            except Exception as exc:
+                print(f"  건너뜀: {exc}")
+                failed_months.append(f"{lawd_cd}-{ym}")
+                continue
 
             for it in items:
                 # 해제(취소)된 거래 제외
@@ -160,6 +192,14 @@ def main():
                     "dealType": dealing_gbn or "",
                 })
 
+            time.sleep(0.7)
+
+    if not apt_map:
+        raise RuntimeError(
+            "가져온 거래 데이터가 0건입니다. "
+            f"실패한 월: {', '.join(failed_months) or '없음'}"
+        )
+
     apartments = []
     for apt in apt_map.values():
         sorted_sizes = {}
@@ -190,6 +230,8 @@ def main():
 
     total_trades = sum(len(v) for a in apartments for v in a["sizes"].values())
     print(f"완료: 단지 {len(apartments)}개, 거래 {total_trades}건 -> {OUTPUT_PATH}")
+    if failed_months:
+        print(f"일부 건너뛴 월: {', '.join(failed_months)}")
 
 
 if __name__ == "__main__":
